@@ -141,7 +141,7 @@ export default function SetupModal({
   const handleSelectTint = (tintId: SwitchTintId) => {
     onChange(
       createProfileFromTint(tintId, {
-        id: profile.id,
+        id: lockSwitchMeta ? profile.id : `profile-${tintId}`,
         name: lockSwitchMeta ? profile.name : undefined,
         switchName: lockSwitchMeta ? profile.switchName : undefined,
       })

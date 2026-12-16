@@ -63,6 +63,7 @@ export default function ConverterStudio({
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<StudioTab | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const profileNameInputRef = useRef<HTMLInputElement | null>(null);
 
   const result = useMemo(
     () => calibrateColor(targetColor, profile),
@@ -111,6 +112,24 @@ export default function ConverterStudio({
       // Ignore invalid JSON
     }
     e.target.value = "";
+  };
+
+  const handleSaveCustomProfile = () => {
+    const customName =
+      profileNameInputRef.current?.value.trim() || profile.name;
+    const existingMatch = savedProfiles.find(
+      (item) => item.id === profile.id && item.name === customName
+    );
+    const nextProfile: SwitchProfile = {
+      ...profile,
+      id: existingMatch ? profile.id : `profile-${Date.now()}`,
+      name: customName,
+      updatedAt: new Date().toISOString(),
+    };
+    onSaveProfile(nextProfile);
+    onProfileChange(nextProfile);
+    setCopiedId("saved-profile");
+    window.setTimeout(() => setCopiedId(null), 1500);
   };
 
   const whiteHex = rgbToHex(profile.white);
@@ -325,14 +344,20 @@ export default function ConverterStudio({
         {activeTab === "profiles" && (
           <div className="space-y-4">
             <div className="flex flex-wrap items-center gap-2">
+              <input
+                ref={profileNameInputRef}
+                type="text"
+                key={profile.id + profile.name}
+                defaultValue={profile.name}
+                aria-label="Profile name"
+                placeholder="Profile name (e.g. Work Desk)"
+                className="flex-1 min-w-[180px] px-3.5 py-2 rounded-full bg-white/[0.06] border border-white/12 text-xs text-white placeholder:text-zinc-500 focus:outline-none focus:border-[#0071e3]"
+              />
+
               <button
                 type="button"
-                onClick={() => {
-                  onSaveProfile(profile);
-                  setCopiedId("saved-profile");
-                  window.setTimeout(() => setCopiedId(null), 1500);
-                }}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full text-xs font-medium bg-[#0071e3] text-white"
+                onClick={handleSaveCustomProfile}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full text-xs font-medium bg-[#0071e3] hover:bg-[#0077ed] text-white transition-colors"
               >
                 {copiedId === "saved-profile" ? (
                   <Check className="w-3.5 h-3.5" />
@@ -379,39 +404,53 @@ export default function ConverterStudio({
 
             {savedProfiles.length > 0 && (
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-                {savedProfiles.map((saved) => (
-                  <div
-                    key={saved.id}
-                    className="flex items-center justify-between gap-2 p-3 rounded-xl bg-white/[0.04] border border-white/10"
-                  >
-                    <button
-                      type="button"
-                      onClick={() => onProfileChange(saved)}
-                      className="flex items-center gap-2.5 text-left flex-1 min-w-0"
+                {savedProfiles.map((saved) => {
+                  const isActive = saved.id === profile.id;
+                  return (
+                    <div
+                      key={saved.id}
+                      className={`flex items-center justify-between gap-2 p-3 rounded-xl border transition-colors ${
+                        isActive
+                          ? "bg-[#0071e3]/15 border-[#0071e3]"
+                          : "bg-white/[0.04] border-white/10 hover:bg-white/[0.07]"
+                      }`}
                     >
-                      <span
-                        className="w-5 h-5 rounded-md border border-white/20 shrink-0"
-                        style={{ backgroundColor: saved.housingHex }}
-                      />
-                      <div className="min-w-0">
-                        <div className="text-xs font-medium text-white truncate">
-                          {saved.name}
+                      <button
+                        type="button"
+                        onClick={() => onProfileChange(saved)}
+                        className="flex items-center gap-2.5 text-left flex-1 min-w-0"
+                      >
+                        <span
+                          className="w-5 h-5 rounded-md border border-white/20 shrink-0"
+                          style={{ backgroundColor: saved.housingHex }}
+                        />
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1.5">
+                            <span className="text-xs font-medium text-white truncate">
+                              {saved.name}
+                            </span>
+                            {isActive && (
+                              <span className="px-1.5 py-0.5 rounded-full text-[9px] font-semibold bg-[#0071e3] text-white shrink-0">
+                                Active
+                              </span>
+                            )}
+                          </div>
+                          <div className="text-[11px] font-mono text-[#86868b]">
+                            {rgbToHex(saved.white)}
+                          </div>
                         </div>
-                        <div className="text-[11px] font-mono text-[#86868b]">
-                          {rgbToHex(saved.white)}
-                        </div>
-                      </div>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => onDeleteProfile(saved.id)}
-                      className="p-1 text-[#86868b] hover:text-rose-400"
-                      aria-label={`Delete ${saved.name}`}
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
-                ))}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onDeleteProfile(saved.id)}
+                        className="p-1 text-[#86868b] hover:text-rose-400"
+                        aria-label={`Delete ${saved.name}`}
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  );
+                })}
               </div>
             )}
           </div>
