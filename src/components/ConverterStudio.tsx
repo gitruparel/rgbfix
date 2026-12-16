@@ -71,6 +71,8 @@ export default function ConverterStudio({
   const [showColorSaveInput, setShowColorSaveInput] = useState(false);
   const [editingBox, setEditingBox] = useState<EditableBox | null>(null);
   const [boxDraft, setBoxDraft] = useState("");
+  const [overrideCalHex, setOverrideCalHex] = useState<string | null>(null);
+  const [overrideUncalHex, setOverrideUncalHex] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const profileNameInputRef = useRef<HTMLInputElement | null>(null);
   const colorLabelInputRef = useRef<HTMLInputElement | null>(null);
@@ -168,14 +170,31 @@ export default function ConverterStudio({
     window.setTimeout(() => setCopiedId(null), 1500);
   };
 
+  const setTargetFromPickerOrPreset = (rgb: Rgb) => {
+    setOverrideCalHex(null);
+    setOverrideUncalHex(null);
+    onTargetColorChange(rgb);
+  };
+
   const applyBoxHex = (box: EditableBox, raw: string, fullSixOnly = false) => {
     const cleaned = raw.trim().replace(/^#/, "");
     if (fullSixOnly && !/^[0-9a-fA-F]{6}$/.test(cleaned)) return;
     const parsed = parseHex(raw);
     if (!parsed) return;
-    if (box === "target") onTargetColorChange(parsed);
-    else if (box === "uncalibrated") onTargetColorChange(invertSwitchOutput(parsed, profile));
-    else onTargetColorChange(invertCalibration(parsed, profile));
+    const normalized = rgbToHex(parsed);
+    if (box === "target") {
+      setOverrideCalHex(null);
+      setOverrideUncalHex(null);
+      onTargetColorChange(parsed);
+    } else if (box === "uncalibrated") {
+      setOverrideCalHex(null);
+      setOverrideUncalHex(normalized);
+      onTargetColorChange(invertSwitchOutput(parsed, profile));
+    } else {
+      setOverrideUncalHex(null);
+      setOverrideCalHex(normalized);
+      onTargetColorChange(invertCalibration(parsed, profile));
+    }
   };
 
   const startEditingBox = (box: EditableBox, currentHex: string) => {
@@ -183,8 +202,13 @@ export default function ConverterStudio({
     setBoxDraft(currentHex.replace(/^#/, ""));
   };
 
+  const displayedCalHex = overrideCalHex ?? result.calibratedHex;
+  const displayedCalRgb = parseHex(displayedCalHex) ?? result.calibrated;
+  const displayedUncalHex = overrideUncalHex ?? result.simulatedUncalibratedHex;
+  const displayedUncalRgb =
+    parseHex(displayedUncalHex) ?? result.simulatedUncalibrated;
   const whiteHex = rgbToHex(profile.white);
-  const calibratedRgbString = `${result.calibrated.r}, ${result.calibrated.g}, ${result.calibrated.b}`;
+  const calibratedRgbString = `${displayedCalRgb.r}, ${displayedCalRgb.g}, ${displayedCalRgb.b}`;
 
   return (
     <div className="space-y-6">
@@ -216,7 +240,10 @@ export default function ConverterStudio({
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-7 items-start">
           {/* Left: Pick Desired Color */}
           <div className="lg:col-span-5 space-y-3.5">
-            <ColorPickerCanvas value={targetColor} onChange={onTargetColorChange} />
+            <ColorPickerCanvas
+              value={targetColor}
+              onChange={setTargetFromPickerOrPreset}
+            />
 
             <div className="flex items-center gap-2">
               <input
@@ -226,12 +253,12 @@ export default function ConverterStudio({
                 defaultValue={result.targetHex}
                 onBlur={(e) => {
                   const parsed = parseHex(e.target.value);
-                  if (parsed) onTargetColorChange(parsed);
+                  if (parsed) setTargetFromPickerOrPreset(parsed);
                 }}
                 onKeyDown={(e) => {
                   if (e.key === "Enter") {
                     const parsed = parseHex(e.currentTarget.value);
-                    if (parsed) onTargetColorChange(parsed);
+                    if (parsed) setTargetFromPickerOrPreset(parsed);
                   }
                 }}
                 className="w-28 px-3 py-2 rounded-xl bg-white/[0.06] border border-white/12 font-mono text-xs text-white focus:outline-none focus:border-[#0071e3]"
@@ -246,7 +273,7 @@ export default function ConverterStudio({
                     aria-label={swatch.label}
                     onClick={() => {
                       const parsed = parseHex(swatch.hex);
-                      if (parsed) onTargetColorChange(parsed);
+                      if (parsed) setTargetFromPickerOrPreset(parsed);
                     }}
                     className={`w-6 h-6 rounded-full border transition-transform hover:scale-110 ${
                       result.targetHex === swatch.hex
@@ -320,7 +347,7 @@ export default function ConverterStudio({
                       <button
                         type="button"
                         onClick={() => {
-                          if (savedRgb) onTargetColorChange(savedRgb);
+                          if (savedRgb) setTargetFromPickerOrPreset(savedRgb);
                         }}
                         className="inline-flex items-center gap-1.5"
                         title={`Target ${saved.hex} → ${calHex}`}
@@ -366,20 +393,20 @@ export default function ConverterStudio({
             <div
               className="rounded-2xl p-5 sm:p-6 border border-white/15 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
               style={{
-                background: `linear-gradient(135deg, ${result.calibratedHex}2e 0%, rgba(255,255,255,0.03) 60%)`,
+                background: `linear-gradient(135deg, ${displayedCalHex}2e 0%, rgba(255,255,255,0.03) 60%)`,
               }}
             >
               <div
                 onClick={() => {
                   if (editingBox !== "calibrated") {
-                    startEditingBox("calibrated", result.calibratedHex);
+                    startEditingBox("calibrated", displayedCalHex);
                   }
                 }}
                 className="flex items-center gap-4 cursor-text"
               >
                 <div
                   className="w-14 h-14 rounded-2xl border border-white/25 shrink-0"
-                  style={{ backgroundColor: result.calibratedHex }}
+                  style={{ backgroundColor: displayedCalHex }}
                 />
                 <div>
                   <div className="text-xs text-[#a1a1a6]">
@@ -415,12 +442,12 @@ export default function ConverterStudio({
                       type="button"
                       onClick={(e) => {
                         e.stopPropagation();
-                        startEditingBox("calibrated", result.calibratedHex);
+                        startEditingBox("calibrated", displayedCalHex);
                       }}
                       title="Click to enter a calibrated keyboard hex"
                       className="text-left font-mono text-3xl sm:text-4xl font-bold tracking-tight text-white hover:text-[#2997ff] transition-colors cursor-text"
                     >
-                      {result.calibratedHex}
+                      {displayedCalHex}
                     </button>
                   )}
                   <div className="font-mono text-xs text-[#a1a1a6] tabular-nums">
@@ -433,7 +460,7 @@ export default function ConverterStudio({
                 <button
                   type="button"
                   onClick={() =>
-                    copyWithBadge("cal-hex", result.calibratedHex.replace(/^#/, ""))
+                    copyWithBadge("cal-hex", displayedCalHex.replace(/^#/, ""))
                   }
                   className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-full bg-[#0071e3] hover:bg-[#0077ed] text-xs font-medium text-white transition-colors"
                 >
@@ -514,20 +541,20 @@ export default function ConverterStudio({
               <div
                 onClick={() => {
                   if (editingBox !== "uncalibrated") {
-                    startEditingBox("uncalibrated", result.simulatedUncalibratedHex);
+                    startEditingBox("uncalibrated", displayedUncalHex);
                   }
                 }}
                 role="button"
                 tabIndex={0}
                 onKeyDown={(e) => {
                   if (e.key === "Enter" && editingBox !== "uncalibrated") {
-                    startEditingBox("uncalibrated", result.simulatedUncalibratedHex);
+                    startEditingBox("uncalibrated", displayedUncalHex);
                   }
                 }}
                 className="rounded-2xl p-4 border border-white/15 flex flex-col justify-between min-h-24 cursor-text hover:ring-1 hover:ring-white/40 transition-shadow"
                 style={{
-                  backgroundColor: result.simulatedUncalibratedHex,
-                  color: getContrastTextColor(result.simulatedUncalibrated),
+                  backgroundColor: displayedUncalHex,
+                  color: getContrastTextColor(displayedUncalRgb),
                 }}
                 title="Click to enter uncalibrated hex"
               >
@@ -562,7 +589,7 @@ export default function ConverterStudio({
                   />
                 ) : (
                   <span className="font-mono text-sm font-semibold">
-                    {result.simulatedUncalibratedHex}
+                    {displayedUncalHex}
                   </span>
                 )}
               </div>
