@@ -7,10 +7,12 @@ import {
   Check,
   Copy,
   Download,
+  Plus,
   Share2,
   Sliders,
   Trash2,
   Upload,
+  X,
 } from "lucide-react";
 import {
   Rgb,
@@ -25,6 +27,7 @@ import {
   encodeProfileToQuery,
   normalizeProfile,
 } from "@/lib/calibration";
+import { useSavedColors } from "@/hooks/useSavedColors";
 import ColorPickerCanvas from "./ColorPickerCanvas";
 import KeyboardPreview75 from "./KeyboardPreview75";
 
@@ -62,8 +65,11 @@ export default function ConverterStudio({
 }: ConverterStudioProps) {
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<StudioTab | null>(null);
+  const [showColorSaveInput, setShowColorSaveInput] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const profileNameInputRef = useRef<HTMLInputElement | null>(null);
+  const colorLabelInputRef = useRef<HTMLInputElement | null>(null);
+  const { savedColors, saveColor, deleteColor } = useSavedColors();
 
   const result = useMemo(
     () => calibrateColor(targetColor, profile),
@@ -82,16 +88,41 @@ export default function ConverterStudio({
     copyWithBadge("share-url", shareUrl);
   };
 
-  const handleExportJson = () => {
-    const blob = new Blob([JSON.stringify(profile, null, 2)], {
+  const downloadJson = (filename: string, data: unknown) => {
+    const blob = new Blob([JSON.stringify(data, null, 2)], {
       type: "application/json",
     });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = `${profile.name.toLowerCase().replace(/[^a-z0-9]+/g, "-")}.json`;
+    a.download = filename;
     a.click();
     URL.revokeObjectURL(url);
+  };
+
+  const handleExportJson = () => {
+    downloadJson(
+      `${profile.name.toLowerCase().replace(/[^a-z0-9]+/g, "-")}.json`,
+      profile
+    );
+  };
+
+  const handleExportColorsJson = () => {
+    const colors = savedColors.map((saved) => {
+      const rgb = parseHex(saved.hex);
+      const calibrated = rgb ? calibrateColor(rgb, profile) : null;
+      return {
+        label: saved.label,
+        targetHex: saved.hex,
+        calibratedHex: calibrated?.calibratedHex ?? null,
+        calibratedRgb: calibrated?.calibrated ?? null,
+      };
+    });
+    downloadJson("rgbfix-colors.json", {
+      profile: profile.name,
+      whiteHex: rgbToHex(profile.white),
+      colors,
+    });
   };
 
   const handleImportJson = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -205,8 +236,109 @@ export default function ConverterStudio({
                     style={{ backgroundColor: swatch.hex }}
                   />
                 ))}
+
+                <button
+                  type="button"
+                  onClick={() => setShowColorSaveInput((v) => !v)}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-medium bg-white/[0.07] hover:bg-white/[0.14] text-white transition-colors"
+                  title="Save current color"
+                >
+                  <Plus className="w-3 h-3" />
+                  <span>Save</span>
+                </button>
               </div>
             </div>
+
+            {showColorSaveInput && (
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  saveColor(
+                    result.targetHex,
+                    colorLabelInputRef.current?.value
+                  );
+                  if (colorLabelInputRef.current) {
+                    colorLabelInputRef.current.value = "";
+                  }
+                  setShowColorSaveInput(false);
+                }}
+                className="flex items-center gap-2"
+              >
+                <input
+                  ref={colorLabelInputRef}
+                  type="text"
+                  placeholder={`Label for ${result.targetHex} (optional)`}
+                  aria-label="Custom color name"
+                  className="flex-1 px-3 py-1.5 rounded-xl bg-white/[0.06] border border-white/12 text-xs text-white placeholder:text-zinc-500 focus:outline-none focus:border-[#0071e3]"
+                />
+                <button
+                  type="submit"
+                  className="px-3 py-1.5 rounded-xl text-xs font-medium bg-[#0071e3] hover:bg-[#0077ed] text-white transition-colors"
+                >
+                  Save
+                </button>
+              </form>
+            )}
+
+            {savedColors.length > 0 && (
+              <div className="flex flex-wrap gap-1.5 pt-1">
+                {savedColors.map((saved) => {
+                  const active = result.targetHex === saved.hex;
+                  const savedRgb = parseHex(saved.hex);
+                  const calHex = savedRgb
+                    ? calibrateColor(savedRgb, profile).calibratedHex.slice(1)
+                    : "";
+                  return (
+                    <div
+                      key={saved.id}
+                      className={`inline-flex items-center gap-1.5 pl-2 pr-1.5 py-1 rounded-full text-[11px] border transition-colors ${
+                        active
+                          ? "bg-[#0071e3]/15 border-[#0071e3] text-white"
+                          : "bg-white/[0.04] border-white/10 text-[#d1d1d6] hover:bg-white/[0.08]"
+                      }`}
+                    >
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (savedRgb) onTargetColorChange(savedRgb);
+                        }}
+                        className="inline-flex items-center gap-1.5"
+                        title={`Target ${saved.hex} → ${calHex}`}
+                      >
+                        <span
+                          className="w-3 h-3 rounded-full border border-white/25 shrink-0"
+                          style={{ backgroundColor: saved.hex }}
+                        />
+                        <span className="max-w-[100px] truncate font-medium">
+                          {saved.label}
+                        </span>
+                        <span className="font-mono text-[10px] text-[#86868b]">
+                          {calHex}
+                        </span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => deleteColor(saved.id)}
+                        aria-label={`Remove ${saved.label}`}
+                        className="p-0.5 rounded-full text-[#86868b] hover:text-rose-400"
+                      >
+                        <X className="w-3 h-3" />
+                      </button>
+                    </div>
+                  );
+                })}
+
+                <button
+                  type="button"
+                  onClick={handleExportColorsJson}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-medium bg-white/[0.06] hover:bg-white/[0.13] text-[#d1d1d6] hover:text-white transition-colors"
+                  title="Export saved colors as JSON"
+                >
+                  <Download className="w-3 h-3" />
+                  <span>Export JSON</span>
+                </button>
+              </div>
+            )}
           </div>
 
           {/* Right: Calibrated Hex Output */}
