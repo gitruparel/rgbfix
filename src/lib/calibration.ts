@@ -292,9 +292,31 @@ function solve3x3(c1: Rgb, c2: Rgb, c3: Rgb, target: Rgb): [number, number, numb
   ];
 }
 
+function solve2x2LeastSquares(
+  p1: Rgb,
+  p2: Rgb,
+  target: Rgb
+): [number, number] | null {
+  const a11 = p1.r * p1.r + p1.g * p1.g + p1.b * p1.b;
+  const a12 = p1.r * p2.r + p1.g * p2.g + p1.b * p2.b;
+  const a22 = p2.r * p2.r + p2.g * p2.g + p2.b * p2.b;
+  const b1 = p1.r * target.r + p1.g * target.g + p1.b * target.b;
+  const b2 = p2.r * target.r + p2.g * target.g + p2.b * target.b;
+  const det = a11 * a22 - a12 * a12;
+  if (Math.abs(det) < 1e-6) return null;
+  return [(a22 * b1 - a12 * b2) / det, (a11 * b2 - a12 * b1) / det];
+}
+
+function rgbDistSq(a: Rgb, b: Rgb): number {
+  const dr = a.r - b.r;
+  const dg = a.g - b.g;
+  const db = a.b - b.b;
+  return dr * dr + dg * dg + db * db;
+}
+
 /**
- * Inverse of tetrahedral calibration: given a hex already entered on the keyboard,
- * estimates the corresponding target screen RGB.
+ * Inverse of tetrahedral calibration: finds the target screen RGB in [0..255]^3
+ * whose calibrated keyboard output is closest to `keyboardInput`.
  */
 export function invertCalibration(keyboardInput: Rgb, profile: SwitchProfile): Rgb {
   const safe =
@@ -302,6 +324,7 @@ export function invertCalibration(keyboardInput: Rgb, profile: SwitchProfile): R
       ? profile
       : normalizeProfile(profile);
   const k = clampRgb(keyboardInput);
+  const O: Rgb = { r: 0, g: 0, b: 0 };
   const W = safe.white;
   const R = safe.red;
   const Y = safe.yellow;
@@ -310,7 +333,6 @@ export function invertCalibration(keyboardInput: Rgb, profile: SwitchProfile): R
   const B = safe.blue;
   const M = safe.magenta;
 
-  // Each tetrahedron maps [wW, wSec, wPri] -> (tr, tg, tb)
   const cases: Array<{
     basis: [Rgb, Rgb, Rgb];
     toRgb: (w1: number, w2: number, w3: number) => [number, number, number];
@@ -323,28 +345,97 @@ export function invertCalibration(keyboardInput: Rgb, profile: SwitchProfile): R
     { basis: [W, C, B], toRgb: (w1, w2, w3) => [w1, w1 + w2, w1 + w2 + w3] },
   ];
 
-  let bestPenalty = Number.POSITIVE_INFINITY;
+  let bestErr = Number.POSITIVE_INFINITY;
   let bestRgb: Rgb = k;
 
-  for (const item of cases) {
-    const solved = solve3x3(item.basis[0], item.basis[1], item.basis[2], k);
-    if (!solved) continue;
-    const [raw1, raw2, raw3] = solved;
-    const sum = raw1 + raw2 + raw3;
-    const penalty =
-      Math.max(0, -raw1) +
-      Math.max(0, -raw2) +
-      Math.max(0, -raw3) +
-      Math.max(0, sum - 1);
+  const consider = (
+    toRgb: (w1: number, w2: number, w3: number) => [number, number, number],
+    basis: [Rgb, Rgb, Rgb],
+    w1: number,
+    w2: number,
+    w3: number
+  ) => {
+    if (w1 < -1e-4 || w2 < -1e-4 || w3 < -1e-4 || w1 + w2 + w3 > 1 + 1e-4) {
+      return;
+    }
+    const cw1 = Math.max(0, w1);
+    const cw2 = Math.max(0, w2);
+    const cw3 = Math.max(0, w3);
+    const sum = cw1 + cw2 + cw3;
+    const norm = sum > 1 ? 1 / sum : 1;
+    const fw1 = cw1 * norm;
+    const fw2 = cw2 * norm;
+    const fw3 = cw3 * norm;
 
-    const w1 = Math.max(0, Math.min(1, raw1));
-    const w2 = Math.max(0, Math.min(1 - w1, raw2));
-    const w3 = Math.max(0, Math.min(1 - w1 - w2, raw3));
-
-    if (penalty < bestPenalty) {
-      bestPenalty = penalty;
-      const [tr, tg, tb] = item.toRgb(w1, w2, w3);
+    const approx: Rgb = {
+      r: fw1 * basis[0].r + fw2 * basis[1].r + fw3 * basis[2].r,
+      g: fw1 * basis[0].g + fw2 * basis[1].g + fw3 * basis[2].g,
+      b: fw1 * basis[0].b + fw2 * basis[1].b + fw3 * basis[2].b,
+    };
+    const err = rgbDistSq(approx, k);
+    if (err < bestErr) {
+      bestErr = err;
+      const [tr, tg, tb] = toRgb(fw1, fw2, fw3);
       bestRgb = clampRgb({ r: tr * 255, g: tg * 255, b: tb * 255 });
+    }
+  };
+
+  for (const { basis, toRgb } of cases) {
+    const [P1, P2, P3] = basis;
+
+    // 1. Interior check
+    const interior = solve3x3(P1, P2, P3, k);
+    if (interior) {
+      consider(toRgb, basis, interior[0], interior[1], interior[2]);
+      if (bestErr < 0.25) return bestRgb;
+    }
+
+    // 2. Three coordinate faces (w_i = 0)
+    const f23 = solve2x2LeastSquares(P2, P3, k);
+    if (f23) consider(toRgb, basis, 0, f23[0], f23[1]);
+    const f13 = solve2x2LeastSquares(P1, P3, k);
+    if (f13) consider(toRgb, basis, f13[0], 0, f13[1]);
+    const f12 = solve2x2LeastSquares(P1, P2, k);
+    if (f12) consider(toRgb, basis, f12[0], f12[1], 0);
+
+    // 3. Diagonal face (w1 + w2 + w3 = 1)
+    const d1: Rgb = { r: P1.r - P3.r, g: P1.g - P3.g, b: P1.b - P3.b };
+    const d2: Rgb = { r: P2.r - P3.r, g: P2.g - P3.g, b: P2.b - P3.b };
+    const shift: Rgb = { r: k.r - P3.r, g: k.g - P3.g, b: k.b - P3.b };
+    const fd = solve2x2LeastSquares(d1, d2, shift);
+    if (fd) consider(toRgb, basis, fd[0], fd[1], 1 - fd[0] - fd[1]);
+
+    // 4. Six edges
+    const verts: Array<{ p: Rgb; w: [number, number, number] }> = [
+      { p: O, w: [0, 0, 0] },
+      { p: P1, w: [1, 0, 0] },
+      { p: P2, w: [0, 1, 0] },
+      { p: P3, w: [0, 0, 1] },
+    ];
+    for (let i = 0; i < verts.length; i++) {
+      consider(toRgb, basis, ...verts[i].w);
+      for (let j = i + 1; j < verts.length; j++) {
+        const a = verts[i];
+        const b = verts[j];
+        const dir: Rgb = { r: b.p.r - a.p.r, g: b.p.g - a.p.g, b: b.p.b - a.p.b };
+        const lenSq = dir.r * dir.r + dir.g * dir.g + dir.b * dir.b;
+        if (lenSq < 1e-6) continue;
+        const t = Math.max(
+          0,
+          Math.min(
+            1,
+            ((k.r - a.p.r) * dir.r + (k.g - a.p.g) * dir.g + (k.b - a.p.b) * dir.b) /
+              lenSq
+          )
+        );
+        consider(
+          toRgb,
+          basis,
+          a.w[0] + t * (b.w[0] - a.w[0]),
+          a.w[1] + t * (b.w[1] - a.w[1]),
+          a.w[2] + t * (b.w[2] - a.w[2])
+        );
+      }
     }
   }
 

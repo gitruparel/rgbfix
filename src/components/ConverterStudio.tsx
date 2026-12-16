@@ -168,7 +168,9 @@ export default function ConverterStudio({
     window.setTimeout(() => setCopiedId(null), 1500);
   };
 
-  const applyBoxHex = (box: EditableBox, raw: string) => {
+  const applyBoxHex = (box: EditableBox, raw: string, fullSixOnly = false) => {
+    const cleaned = raw.trim().replace(/^#/, "");
+    if (fullSixOnly && !/^[0-9a-fA-F]{6}$/.test(cleaned)) return;
     const parsed = parseHex(raw);
     if (!parsed) return;
     if (box === "target") onTargetColorChange(parsed);
@@ -367,7 +369,14 @@ export default function ConverterStudio({
                 background: `linear-gradient(135deg, ${result.calibratedHex}2e 0%, rgba(255,255,255,0.03) 60%)`,
               }}
             >
-              <div className="flex items-center gap-4">
+              <div
+                onClick={() => {
+                  if (editingBox !== "calibrated") {
+                    startEditingBox("calibrated", result.calibratedHex);
+                  }
+                }}
+                className="flex items-center gap-4 cursor-text"
+              >
                 <div
                   className="w-14 h-14 rounded-2xl border border-white/25 shrink-0"
                   style={{ backgroundColor: result.calibratedHex }}
@@ -382,9 +391,10 @@ export default function ConverterStudio({
                       autoFocus
                       aria-label="Enter calibrated keyboard hex"
                       value={boxDraft}
+                      onClick={(e) => e.stopPropagation()}
                       onChange={(e) => {
                         setBoxDraft(e.target.value);
-                        applyBoxHex("calibrated", e.target.value);
+                        applyBoxHex("calibrated", e.target.value, true);
                       }}
                       onBlur={() => {
                         applyBoxHex("calibrated", boxDraft);
@@ -403,7 +413,10 @@ export default function ConverterStudio({
                   ) : (
                     <button
                       type="button"
-                      onClick={() => startEditingBox("calibrated", result.calibratedHex)}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        startEditingBox("calibrated", result.calibratedHex);
+                      }}
                       title="Click to enter a calibrated keyboard hex"
                       className="text-left font-mono text-3xl sm:text-4xl font-bold tracking-tight text-white hover:text-[#2997ff] transition-colors cursor-text"
                     >
@@ -474,7 +487,7 @@ export default function ConverterStudio({
                     onClick={(e) => e.stopPropagation()}
                     onChange={(e) => {
                       setBoxDraft(e.target.value);
-                      applyBoxHex("target", e.target.value);
+                      applyBoxHex("target", e.target.value, true);
                     }}
                     onBlur={() => {
                       applyBoxHex("target", boxDraft);
@@ -530,7 +543,7 @@ export default function ConverterStudio({
                     onClick={(e) => e.stopPropagation()}
                     onChange={(e) => {
                       setBoxDraft(e.target.value);
-                      applyBoxHex("uncalibrated", e.target.value);
+                      applyBoxHex("uncalibrated", e.target.value, true);
                     }}
                     onBlur={() => {
                       applyBoxHex("uncalibrated", boxDraft);
