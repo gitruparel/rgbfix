@@ -1,0 +1,419 @@
+"use client";
+
+import React, { useMemo, useRef, useState } from "react";
+import {
+  AlertTriangle,
+  Bookmark,
+  Check,
+  Copy,
+  Download,
+  Share2,
+  Sliders,
+  Trash2,
+  Upload,
+} from "lucide-react";
+import {
+  Rgb,
+  copyToClipboard,
+  getContrastTextColor,
+  parseHex,
+  rgbToHex,
+} from "@/lib/color";
+import {
+  SwitchProfile,
+  calibrateColor,
+  encodeProfileToQuery,
+} from "@/lib/calibration";
+import ColorPickerCanvas from "./ColorPickerCanvas";
+import KeyboardPreview75 from "./KeyboardPreview75";
+
+const QUICK_SWATCHES: Array<{ label: string; hex: string }> = [
+  { label: "Pure White", hex: "#ffffff" },
+  { label: "Warm White", hex: "#ffe8cc" },
+  { label: "Blue", hex: "#0071e3" },
+  { label: "Red", hex: "#ff3b30" },
+  { label: "Amber", hex: "#ff9500" },
+  { label: "Green", hex: "#34c759" },
+];
+
+interface ConverterStudioProps {
+  profile: SwitchProfile;
+  savedProfiles: SwitchProfile[];
+  targetColor: Rgb;
+  onTargetColorChange: (rgb: Rgb) => void;
+  onProfileChange: (next: SwitchProfile) => void;
+  onSaveProfile: (profile: SwitchProfile) => void;
+  onDeleteProfile: (id: string) => void;
+  onOpenWizard: () => void;
+}
+
+type StudioTab = "keyboard" | "profiles";
+
+export default function ConverterStudio({
+  profile,
+  savedProfiles,
+  targetColor,
+  onTargetColorChange,
+  onProfileChange,
+  onSaveProfile,
+  onDeleteProfile,
+  onOpenWizard,
+}: ConverterStudioProps) {
+  const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [activeTab, setActiveTab] = useState<StudioTab | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  const result = useMemo(
+    () => calibrateColor(targetColor, profile),
+    [targetColor, profile]
+  );
+
+  const copyWithBadge = async (id: string, text: string) => {
+    await copyToClipboard(text);
+    setCopiedId(id);
+    window.setTimeout(() => setCopiedId(null), 1500);
+  };
+
+  const handleShareUrl = () => {
+    if (typeof window === "undefined") return;
+    const shareUrl = `${window.location.origin}/?${encodeProfileToQuery(profile)}`;
+    copyWithBadge("share-url", shareUrl);
+  };
+
+  const handleExportJson = () => {
+    const blob = new Blob([JSON.stringify(profile, null, 2)], {
+      type: "application/json",
+    });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `${profile.name.toLowerCase().replace(/[^a-z0-9]+/g, "-")}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const handleImportJson = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const parsed = JSON.parse(await file.text()) as SwitchProfile;
+      if (parsed && parsed.white && typeof parsed.white.r === "number") {
+        onProfileChange({
+          ...parsed,
+          id: parsed.id || `imported-${Date.now()}`,
+          updatedAt: new Date().toISOString(),
+        });
+      }
+    } catch {
+      // Ignore invalid JSON
+    }
+    e.target.value = "";
+  };
+
+  const whiteHex = rgbToHex(profile.white);
+  const calibratedRgbString = `${result.calibrated.r}, ${result.calibrated.g}, ${result.calibrated.b}`;
+
+  return (
+    <div className="space-y-6">
+      {/* Main Converter Card */}
+      <div className="liquid-glass rounded-[28px] p-5 sm:p-8 space-y-6">
+        <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-white/[0.08]">
+          <div className="flex items-center gap-2.5 text-xs">
+            <span
+              className="w-3.5 h-3.5 rounded-full border border-white/25"
+              style={{ backgroundColor: profile.housingHex }}
+            />
+            <span className="font-medium text-white">{profile.name}</span>
+            <span className="text-[#86868b] font-mono">White → {whiteHex}</span>
+            <span className="px-2 py-0.5 rounded-full text-[10px] font-medium bg-white/[0.07] text-[#a1a1a6]">
+              {profile.precisionCalibrated ? "R/G/B + Gray" : "White only"}
+            </span>
+          </div>
+
+          <button
+            type="button"
+            onClick={onOpenWizard}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium bg-white/[0.07] hover:bg-white/[0.13] text-white transition-colors"
+          >
+            <Sliders className="w-3.5 h-3.5" />
+            <span>Recalibrate</span>
+          </button>
+        </div>
+
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-7 items-start">
+          {/* Left: Pick Desired Color */}
+          <div className="lg:col-span-5 space-y-3.5">
+            <ColorPickerCanvas value={targetColor} onChange={onTargetColorChange} />
+
+            <div className="flex items-center gap-2">
+              <input
+                type="text"
+                aria-label="Target Hex"
+                key={result.targetHex}
+                defaultValue={result.targetHex}
+                onBlur={(e) => {
+                  const parsed = parseHex(e.target.value);
+                  if (parsed) onTargetColorChange(parsed);
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    const parsed = parseHex(e.currentTarget.value);
+                    if (parsed) onTargetColorChange(parsed);
+                  }
+                }}
+                className="w-28 px-3 py-2 rounded-xl bg-white/[0.06] border border-white/12 font-mono text-xs text-white focus:outline-none focus:border-[#0071e3]"
+              />
+
+              <div className="flex items-center gap-1.5 flex-wrap">
+                {QUICK_SWATCHES.map((swatch) => (
+                  <button
+                    key={swatch.hex}
+                    type="button"
+                    title={swatch.label}
+                    aria-label={swatch.label}
+                    onClick={() => {
+                      const parsed = parseHex(swatch.hex);
+                      if (parsed) onTargetColorChange(parsed);
+                    }}
+                    className={`w-6 h-6 rounded-full border transition-transform hover:scale-110 ${
+                      result.targetHex === swatch.hex
+                        ? "border-white scale-110"
+                        : "border-white/25"
+                    }`}
+                    style={{ backgroundColor: swatch.hex }}
+                  />
+                ))}
+              </div>
+            </div>
+          </div>
+
+          {/* Right: Calibrated Hex Output */}
+          <div className="lg:col-span-7 space-y-4">
+            <div
+              className="rounded-2xl p-5 sm:p-6 border border-white/15 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
+              style={{
+                background: `linear-gradient(135deg, ${result.calibratedHex}2e 0%, rgba(255,255,255,0.03) 60%)`,
+              }}
+            >
+              <div className="flex items-center gap-4">
+                <div
+                  className="w-14 h-14 rounded-2xl border border-white/25 shrink-0"
+                  style={{ backgroundColor: result.calibratedHex }}
+                />
+                <div>
+                  <div className="text-xs text-[#a1a1a6]">Enter on keyboard</div>
+                  <div className="font-mono text-3xl sm:text-4xl font-bold tracking-tight text-white">
+                    {result.calibratedHex}
+                  </div>
+                  <div className="font-mono text-xs text-[#a1a1a6] tabular-nums">
+                    rgb({calibratedRgbString})
+                  </div>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap sm:flex-col gap-2">
+                <button
+                  type="button"
+                  onClick={() =>
+                    copyWithBadge("cal-hex", result.calibratedHex.replace(/^#/, ""))
+                  }
+                  className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-full bg-[#0071e3] hover:bg-[#0077ed] text-xs font-medium text-white transition-colors"
+                >
+                  {copiedId === "cal-hex" ? (
+                    <Check className="w-3.5 h-3.5" />
+                  ) : (
+                    <Copy className="w-3.5 h-3.5" />
+                  )}
+                  <span>{copiedId === "cal-hex" ? "Copied" : "Copy Hex"}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => copyWithBadge("cal-rgb", calibratedRgbString)}
+                  className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-full bg-white/[0.08] hover:bg-white/[0.15] text-xs font-medium text-white transition-colors"
+                >
+                  <span>{copiedId === "cal-rgb" ? "Copied RGB" : "Copy RGB"}</span>
+                </button>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-3">
+              <div
+                className="rounded-2xl p-4 border border-white/15 flex flex-col justify-between min-h-24"
+                style={{
+                  backgroundColor: result.targetHex,
+                  color: getContrastTextColor(result.target),
+                }}
+              >
+                <span className="text-[11px] font-medium opacity-75">Target color</span>
+                <span className="font-mono text-sm font-semibold">
+                  {result.targetHex}
+                </span>
+              </div>
+
+              <div
+                className="rounded-2xl p-4 border border-white/15 flex flex-col justify-between min-h-24"
+                style={{
+                  backgroundColor: result.simulatedUncalibratedHex,
+                  color: getContrastTextColor(result.simulatedUncalibrated),
+                }}
+              >
+                <span className="text-[11px] font-medium opacity-75">
+                  Without calibration
+                </span>
+                <span className="font-mono text-sm font-semibold">
+                  {result.simulatedUncalibratedHex}
+                </span>
+              </div>
+            </div>
+
+            {result.clipped && (
+              <p className="flex items-center gap-2 text-xs text-amber-300">
+                <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                <span>
+                  Clamped at LED 0–255 limit ({result.clippedChannels.join(", ")}).
+                </span>
+              </p>
+            )}
+          </div>
+        </div>
+      </div>
+
+      {/* Compact Collapsible Tools Strip */}
+      <div className="liquid-glass rounded-[24px] p-4 sm:p-5 space-y-5">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="inline-flex flex-wrap rounded-full p-1 bg-white/[0.06] border border-white/10">
+            {[
+              { id: "keyboard" as const, label: "Keyboard Preview" },
+              { id: "profiles" as const, label: "Save & Share" },
+            ].map((tab) => {
+              const isActive = activeTab === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setActiveTab(isActive ? null : tab.id)}
+                  className={`px-4 py-1.5 rounded-full text-xs font-medium transition-colors ${
+                    isActive
+                      ? "bg-[#0071e3] text-white"
+                      : "text-[#a1a1a6] hover:text-white"
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              );
+            })}
+          </div>
+
+          {activeTab && (
+            <button
+              type="button"
+              onClick={() => setActiveTab(null)}
+              className="text-xs text-[#86868b] hover:text-white transition-colors"
+            >
+              Hide
+            </button>
+          )}
+        </div>
+
+        {activeTab === "keyboard" && (
+          <KeyboardPreview75 profile={profile} targetColor={targetColor} />
+        )}
+
+        {activeTab === "profiles" && (
+          <div className="space-y-4">
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  onSaveProfile(profile);
+                  setCopiedId("saved-profile");
+                  window.setTimeout(() => setCopiedId(null), 1500);
+                }}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full text-xs font-medium bg-[#0071e3] text-white"
+              >
+                {copiedId === "saved-profile" ? (
+                  <Check className="w-3.5 h-3.5" />
+                ) : (
+                  <Bookmark className="w-3.5 h-3.5" />
+                )}
+                <span>{copiedId === "saved-profile" ? "Saved" : "Save Profile"}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={handleShareUrl}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full text-xs font-medium bg-white/[0.07] hover:bg-white/[0.13] text-white"
+              >
+                <Share2 className="w-3.5 h-3.5" />
+                <span>{copiedId === "share-url" ? "Link Copied" : "Share URL"}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={handleExportJson}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full text-xs font-medium bg-white/[0.07] hover:bg-white/[0.13] text-white"
+              >
+                <Download className="w-3.5 h-3.5" />
+                <span>Export JSON</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => fileInputRef.current?.click()}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full text-xs font-medium bg-white/[0.07] hover:bg-white/[0.13] text-white"
+              >
+                <Upload className="w-3.5 h-3.5" />
+                <span>Import JSON</span>
+              </button>
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept="application/json"
+                onChange={handleImportJson}
+                className="hidden"
+              />
+            </div>
+
+            {savedProfiles.length > 0 && (
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                {savedProfiles.map((saved) => (
+                  <div
+                    key={saved.id}
+                    className="flex items-center justify-between gap-2 p-3 rounded-xl bg-white/[0.04] border border-white/10"
+                  >
+                    <button
+                      type="button"
+                      onClick={() => onProfileChange(saved)}
+                      className="flex items-center gap-2.5 text-left flex-1 min-w-0"
+                    >
+                      <span
+                        className="w-5 h-5 rounded-md border border-white/20 shrink-0"
+                        style={{ backgroundColor: saved.housingHex }}
+                      />
+                      <div className="min-w-0">
+                        <div className="text-xs font-medium text-white truncate">
+                          {saved.name}
+                        </div>
+                        <div className="text-[11px] font-mono text-[#86868b]">
+                          {rgbToHex(saved.white)}
+                        </div>
+                      </div>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onDeleteProfile(saved.id)}
+                      className="p-1 text-[#86868b] hover:text-rose-400"
+                      aria-label={`Delete ${saved.name}`}
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
