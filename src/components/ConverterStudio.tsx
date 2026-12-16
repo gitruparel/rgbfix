@@ -23,13 +23,14 @@ import {
   SwitchProfile,
   calibrateColor,
   encodeProfileToQuery,
+  normalizeProfile,
 } from "@/lib/calibration";
 import ColorPickerCanvas from "./ColorPickerCanvas";
 import KeyboardPreview75 from "./KeyboardPreview75";
 
 const QUICK_SWATCHES: Array<{ label: string; hex: string }> = [
   { label: "Pure White", hex: "#ffffff" },
-  { label: "Warm White", hex: "#ffe8cc" },
+  { label: "Warm White", hex: "#ffebd4" },
   { label: "Blue", hex: "#0071e3" },
   { label: "Red", hex: "#ff3b30" },
   { label: "Amber", hex: "#ff9500" },
@@ -96,13 +97,15 @@ export default function ConverterStudio({
     const file = e.target.files?.[0];
     if (!file) return;
     try {
-      const parsed = JSON.parse(await file.text()) as SwitchProfile;
+      const parsed = JSON.parse(await file.text()) as Partial<SwitchProfile>;
       if (parsed && parsed.white && typeof parsed.white.r === "number") {
-        onProfileChange({
-          ...parsed,
-          id: parsed.id || `imported-${Date.now()}`,
-          updatedAt: new Date().toISOString(),
-        });
+        onProfileChange(
+          normalizeProfile({
+            ...parsed,
+            id: parsed.id || `imported-${Date.now()}`,
+            updatedAt: new Date().toISOString(),
+          })
+        );
       }
     } catch {
       // Ignore invalid JSON
@@ -126,7 +129,7 @@ export default function ConverterStudio({
             <span className="font-medium text-white">{profile.name}</span>
             <span className="text-[#86868b] font-mono">White → {whiteHex}</span>
             <span className="px-2 py-0.5 rounded-full text-[10px] font-medium bg-white/[0.07] text-[#a1a1a6]">
-              {profile.precisionCalibrated ? "R/G/B + Gray" : "White only"}
+              {profile.precisionCalibrated ? "6-Hue Calibrated" : "White only"}
             </span>
           </div>
 

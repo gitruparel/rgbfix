@@ -14,8 +14,8 @@ export default function MethodologySection() {
     },
     {
       num: "03",
-      title: "R/G/B + 50% Gray",
-      body: "Adding primaries and 50% gray calibrates LED gamma and crosstalk for peak accuracy.",
+      title: "6 Hue Corners",
+      body: "Tetrahedral interpolation across Red, Yellow, Green, Cyan, Blue, and Magenta keeps mixes accurate.",
     },
   ];
 

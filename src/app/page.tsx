@@ -14,7 +14,7 @@ import ConverterStudio from "@/components/ConverterStudio";
 import MethodologySection from "@/components/MethodologySection";
 import Footer from "@/components/Footer";
 
-const HOME_ACTIVE_KEY = "rgbfix.home_active.v2";
+const HOME_ACTIVE_KEY = "rgbfix.home_active.v3";
 const SETUP_DONE_KEY = "rgbfix.home_setup_done.v1";
 const INITIAL_PROFILE = createProfileFromTint("cyan-teal", {
   id: "custom-board",

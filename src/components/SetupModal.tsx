@@ -22,10 +22,10 @@ import {
   SwitchProfile,
   SwitchTintId,
   createProfileFromTint,
-  defaultMidGrayForWhite,
+  deriveSecondaries,
 } from "@/lib/calibration";
 import {
-  PrecisionAnchor,
+  HueAnchor,
   WHITE_NUDGES,
   getPrecisionGuide,
 } from "@/data/guides";
@@ -39,11 +39,13 @@ interface SetupModalProps {
   onClose: () => void;
 }
 
-const ANCHOR_TABS: Array<{ key: PrecisionAnchor; label: string; dotHex: string }> = [
+const HUE_TABS: Array<{ key: HueAnchor; label: string; dotHex: string }> = [
   { key: "red", label: "Red", dotHex: "#ff0000" },
+  { key: "yellow", label: "Yellow", dotHex: "#ffff00" },
   { key: "green", label: "Green", dotHex: "#00ff00" },
+  { key: "cyan", label: "Cyan", dotHex: "#00ffff" },
   { key: "blue", label: "Blue", dotHex: "#0000ff" },
-  { key: "midGray", label: "50% Gray", dotHex: "#808080" },
+  { key: "magenta", label: "Magenta", dotHex: "#ff00ff" },
 ];
 
 function SliderRow({
@@ -85,7 +87,7 @@ export default function SetupModal({
   onClose,
 }: SetupModalProps) {
   const [step, setStep] = useState<1 | 2 | 3>(initialStep);
-  const [activeAnchor, setActiveAnchor] = useState<PrecisionAnchor>("red");
+  const [activeAnchor, setActiveAnchor] = useState<HueAnchor>("red");
   const [copiedHex, setCopiedHex] = useState<string | null>(null);
   const [darkRoomHex, setDarkRoomHex] = useState<string | null>(null);
 
@@ -102,7 +104,20 @@ export default function SetupModal({
 
   const whiteHex = rgbToHex(profile.white);
   const anchorGuide = getPrecisionGuide(profile.tintId, activeAnchor);
-  const anchorRgb = profile[activeAnchor] ?? defaultMidGrayForWhite(profile.white);
+  const fallbackSecondaries = deriveSecondaries(
+    profile.white,
+    profile.red,
+    profile.green,
+    profile.blue
+  );
+  const anchorRgb =
+    profile[activeAnchor] ??
+    ({
+      ...fallbackSecondaries,
+      red: profile.red,
+      green: profile.green,
+      blue: profile.blue,
+    }[activeAnchor] as Rgb);
   const anchorHex = rgbToHex(anchorRgb);
 
   const copyHex = async (hex: string) => {
@@ -112,12 +127,13 @@ export default function SetupModal({
   };
 
   const applyWhite = (nextWhite: Rgb) => {
+    const nextSecondaries = profile.precisionCalibrated
+      ? {}
+      : deriveSecondaries(nextWhite, profile.red, profile.green, profile.blue);
     onChange({
       ...profile,
       white: nextWhite,
-      midGray: profile.precisionCalibrated
-        ? profile.midGray
-        : defaultMidGrayForWhite(nextWhite),
+      ...nextSecondaries,
       updatedAt: new Date().toISOString(),
     });
   };
@@ -172,7 +188,7 @@ export default function SetupModal({
               <span>/</span>
               <span className={step === 2 ? "text-white" : ""}>2. White</span>
               <span>/</span>
-              <span className={step === 3 ? "text-white" : ""}>3. Accuracy</span>
+              <span className={step === 3 ? "text-white" : ""}>3. 6 Hues</span>
             </div>
 
             <button
@@ -307,7 +323,6 @@ export default function SetupModal({
                 className="w-full px-3.5 py-2 rounded-xl bg-white/[0.06] border border-white/12 font-mono text-sm text-white focus:outline-none focus:border-[#0071e3]"
               />
 
-              {/* Visual Tint-Fix Chips */}
               <div className="space-y-1.5">
                 <div className="text-[11px] text-[#86868b]">
                   Key looks tinted? Tap what you see:
@@ -372,7 +387,7 @@ export default function SetupModal({
                     className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full text-xs font-medium bg-white/[0.08] hover:bg-white/[0.15] text-white transition-colors"
                   >
                     <Sparkles className="w-3.5 h-3.5 text-[#2997ff]" />
-                    <span>Boost Accuracy (R/G/B + Gray)</span>
+                    <span>Boost Accuracy (6 Hues)</span>
                   </button>
                   <button
                     type="button"
@@ -387,25 +402,26 @@ export default function SetupModal({
             </div>
           )}
 
-          {/* Step 3: 4-Color Precision (Primaries + 50% Gray) */}
+          {/* Step 3: 6 Hue Corners */}
           {step === 3 && (
             <div className="space-y-4">
               <div>
                 <h2 className="font-display text-2xl font-bold tracking-[-0.03em] text-white">
-                  Precision calibration
+                  Calibrate the 6 hue corners
                 </h2>
                 <p className="mt-1 text-sm text-[#a1a1a6]">
-                  Match Red, Green, Blue, and 50% Gray for exact hues and brightness.
+                  Match Red, Yellow, Green, Cyan, Blue, and Magenta for accurate color
+                  mixes.
                 </p>
               </div>
 
               <div className="flex flex-wrap gap-1.5">
-                {ANCHOR_TABS.map((item) => (
+                {HUE_TABS.map((item) => (
                   <button
                     key={item.key}
                     type="button"
                     onClick={() => setActiveAnchor(item.key)}
-                    className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-medium transition-colors ${
+                    className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium transition-colors ${
                       activeAnchor === item.key
                         ? "bg-[#0071e3] text-white"
                         : "bg-white/[0.06] text-[#a1a1a6] hover:text-white"
@@ -420,7 +436,6 @@ export default function SetupModal({
                 ))}
               </div>
 
-              {/* Visual Target vs Keyboard Swatch + Switch-Specific Guide */}
               <div className="rounded-2xl p-3.5 bg-white/[0.04] border border-white/10 space-y-3">
                 <div className="flex items-center justify-between gap-3">
                   <div className="flex items-center gap-3">
@@ -447,8 +462,7 @@ export default function SetupModal({
                   </button>
                 </div>
 
-                {/* Visual Quick-Fix Chips for this Anchor */}
-                <div className="flex flex-wrap items-center gap-1.5 pt-1 border-t border-white/[0.07]">
+                <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-white/[0.07]">
                   <span className="text-[11px] text-[#86868b] mr-1">Key looks:</span>
                   {anchorGuide.nudges.map((nudge) => (
                     <button

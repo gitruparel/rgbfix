@@ -10,7 +10,7 @@ import ConverterStudio from "@/components/ConverterStudio";
 import MethodologySection from "@/components/MethodologySection";
 import Footer from "@/components/Footer";
 
-const URX_STORAGE_KEY = "rgbfix.urxcore75.v4";
+const URX_STORAGE_KEY = "rgbfix.urxcore75.v6";
 
 export default function UrxCore75Page() {
   const {

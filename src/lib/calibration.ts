@@ -26,9 +26,11 @@ export interface SwitchProfile {
   housingHex: string;
   white: Rgb;
   red: Rgb;
+  yellow: Rgb;
   green: Rgb;
+  cyan: Rgb;
   blue: Rgb;
-  midGray: Rgb;
+  magenta: Rgb;
   precisionCalibrated: boolean;
   updatedAt: string;
 }
@@ -60,11 +62,19 @@ export function getSwitchTint(id: SwitchTintId): SwitchTintPreset {
   return SWITCH_TINTS.find((t) => t.id === id) ?? SWITCH_TINTS[0];
 }
 
-export function defaultMidGrayForWhite(white: Rgb): Rgb {
+export function deriveSecondaries(
+  white: Rgb,
+  red: Rgb,
+  green: Rgb,
+  blue: Rgb
+): Pick<SwitchProfile, "yellow" | "cyan" | "magenta"> {
+  const cyanRed = Math.round(
+    (green.r * white.g) / 255 + (blue.r * white.b) / 255
+  );
   return {
-    r: Math.round((white.r * 128) / 255),
-    g: Math.round((white.g * 128) / 255),
-    b: Math.round((white.b * 128) / 255),
+    yellow: clampRgb({ r: white.r, g: white.g, b: Math.max(red.b, green.b) }),
+    cyan: clampRgb({ r: cyanRed, g: white.g, b: white.b }),
+    magenta: clampRgb({ r: white.r, g: Math.max(red.g, blue.g), b: white.b }),
   };
 }
 
@@ -74,6 +84,11 @@ export function createProfileFromTint(
 ): SwitchProfile {
   const preset = getSwitchTint(tintId);
   const white = overrides.white ?? { ...preset.suggestedWhite };
+  const red = overrides.red ?? { r: 255, g: 0, b: 0 };
+  const green = overrides.green ?? { r: 0, g: 255, b: 0 };
+  const blue = overrides.blue ?? { r: 0, g: 0, b: 255 };
+  const secondaries = deriveSecondaries(white, red, green, blue);
+
   return {
     id: `profile-${tintId}`,
     name: `${preset.name} Switches`,
@@ -81,10 +96,10 @@ export function createProfileFromTint(
     tintId: preset.id,
     housingHex: preset.housingHex,
     white,
-    red: { r: 255, g: 0, b: 0 },
-    green: { r: 0, g: 255, b: 0 },
-    blue: { r: 0, g: 0, b: 255 },
-    midGray: defaultMidGrayForWhite(white),
+    red,
+    green,
+    blue,
+    ...secondaries,
     precisionCalibrated: false,
     updatedAt: new Date().toISOString(),
     ...overrides,
@@ -98,81 +113,80 @@ export const URX_CORE75_DEFAULT_PROFILE: SwitchProfile = createProfileFromTint("
   housingHex: "#1ec9ba",
   white: { r: 255, g: 90, b: 137 }, // #ff5a89
   red: { r: 255, g: 0, b: 0 }, // #ff0000
+  yellow: { r: 255, g: 90, b: 0 }, // #ff5a00
   green: { r: 155, g: 255, b: 0 }, // #9bff00
+  cyan: { r: 71, g: 110, b: 113 }, // #476e71
   blue: { r: 31, g: 0, b: 255 }, // #1f00ff
-  midGray: { r: 128, g: 45, b: 69 }, // #802d45
+  magenta: { r: 255, g: 0, b: 89 }, // #ff0059
   precisionCalibrated: true,
 });
 
-function invert3x3(m: number[][]): number[][] | null {
-  const [a, b, c] = m[0];
-  const [d, e, f] = m[1];
-  const [g, h, i] = m[2];
-  const A = e * i - f * h;
-  const B = -(d * i - f * g);
-  const C = d * h - e * g;
-  const D = -(b * i - c * h);
-  const E = a * i - c * g;
-  const F = -(a * h - b * g);
-  const G = b * f - c * e;
-  const H = -(a * f - c * d);
-  const I = a * e - b * d;
-  const det = a * A + b * B + c * C;
-  if (Math.abs(det) < 1e-6) return null;
-
-  const invDet = 1 / det;
-  return [
-    [A * invDet, D * invDet, G * invDet],
-    [B * invDet, E * invDet, H * invDet],
-    [C * invDet, F * invDet, I * invDet],
-  ];
-}
-
-function computeChannelMatrix(profile: SwitchProfile): number[][] {
-  const w = [profile.white.r / 255, profile.white.g / 255, profile.white.b / 255];
-  const cR = [profile.red.r / 255, profile.red.g / 255, profile.red.b / 255];
-  const cG = [profile.green.r / 255, profile.green.g / 255, profile.green.b / 255];
-  const cB = [profile.blue.r / 255, profile.blue.g / 255, profile.blue.b / 255];
-
-  const inv = invert3x3([
-    [cR[0], cG[0], cB[0]],
-    [cR[1], cG[1], cB[1]],
-    [cR[2], cG[2], cB[2]],
-  ]);
-
-  if (inv) {
-    const aR = inv[0][0] * w[0] + inv[0][1] * w[1] + inv[0][2] * w[2];
-    const aG = inv[1][0] * w[0] + inv[1][1] * w[1] + inv[1][2] * w[2];
-    const aB = inv[2][0] * w[0] + inv[2][1] * w[1] + inv[2][2] * w[2];
-    if (aR > 0.01 && aG > 0.01 && aB > 0.01) {
-      return [
-        [cR[0] * aR, cG[0] * aG, cB[0] * aB],
-        [cR[1] * aR, cG[1] * aG, cB[1] * aB],
-        [cR[2] * aR, cG[2] * aG, cB[2] * aB],
-      ];
-    }
-  }
-
-  return [
-    [w[0], 0, 0],
-    [0, w[1], 0],
-    [0, 0, w[2]],
-  ];
-}
-
-export function computeChannelGammas(profile: SwitchProfile): [number, number, number] {
-  const lnHalf = Math.log(128 / 255);
-  const solve = (midVal: number, whiteVal: number): number => {
-    if (whiteVal < 8 || midVal <= 0 || midVal >= whiteVal) return 1.0;
-    const g = Math.log(midVal / whiteVal) / lnHalf;
-    return Number.isFinite(g) ? Math.max(0.45, Math.min(2.6, g)) : 1.0;
+export function normalizeProfile(raw: Partial<SwitchProfile>): SwitchProfile {
+  const tintId: SwitchTintId =
+    raw.tintId && SWITCH_TINTS.some((t) => t.id === raw.tintId)
+      ? raw.tintId
+      : "custom";
+  const base = createProfileFromTint(tintId, {
+    id: raw.id || `profile-${tintId}`,
+    name: raw.name,
+    switchName: raw.switchName,
+    housingHex: raw.housingHex,
+    white: raw.white,
+    red: raw.red,
+    green: raw.green,
+    blue: raw.blue,
+  });
+  return {
+    ...base,
+    yellow: raw.yellow ?? base.yellow,
+    cyan: raw.cyan ?? base.cyan,
+    magenta: raw.magenta ?? base.magenta,
+    precisionCalibrated: Boolean(raw.precisionCalibrated),
+    updatedAt: raw.updatedAt ?? base.updatedAt,
   };
+}
 
-  return [
-    solve(profile.midGray?.r ?? 0, profile.white.r),
-    solve(profile.midGray?.g ?? 0, profile.white.g),
-    solve(profile.midGray?.b ?? 0, profile.white.b),
+/**
+ * ICC-style tetrahedral interpolation over the 8 RGB corners
+ * (Black, Red, Yellow, Green, Cyan, Blue, Magenta, White).
+ */
+function tetrahedralInterpolate(
+  tr: number,
+  tg: number,
+  tb: number,
+  profile: SwitchProfile
+): [number, number, number] {
+  const safe =
+    profile.yellow && profile.cyan && profile.magenta
+      ? profile
+      : normalizeProfile(profile);
+  const R = safe.red;
+  const Y = safe.yellow;
+  const G = safe.green;
+  const C = safe.cyan;
+  const B = safe.blue;
+  const M = safe.magenta;
+  const W = safe.white;
+
+  const mix3 = (
+    w1: number,
+    p1: Rgb,
+    w2: number,
+    p2: Rgb,
+    w3: number,
+    p3: Rgb
+  ): [number, number, number] => [
+    w1 * p1.r + w2 * p2.r + w3 * p3.r,
+    w1 * p1.g + w2 * p2.g + w3 * p3.g,
+    w1 * p1.b + w2 * p2.b + w3 * p3.b,
   ];
+
+  if (tr >= tg && tg >= tb) return mix3(tb, W, tg - tb, Y, tr - tg, R);
+  if (tr >= tb && tb >= tg) return mix3(tg, W, tb - tg, M, tr - tb, R);
+  if (tg >= tr && tr >= tb) return mix3(tb, W, tr - tb, Y, tg - tr, G);
+  if (tg >= tb && tb >= tr) return mix3(tr, W, tb - tr, C, tg - tb, G);
+  if (tb >= tr && tr >= tg) return mix3(tg, W, tr - tg, M, tb - tr, B);
+  return mix3(tr, W, tg - tr, C, tb - tg, B);
 }
 
 export function simulateSwitchOutput(ledInput: Rgb, profile: SwitchProfile): Rgb {
@@ -187,10 +201,9 @@ export function simulateSwitchOutput(ledInput: Rgb, profile: SwitchProfile): Rgb
   const wb = Math.max(12, clampByte(profile.white.b));
   const minW = Math.min(wr, wg, wb);
 
-  const [gammaR, gammaG, gammaB] = computeChannelGammas(profile);
-  const rawR = Math.pow((inR / 255) * (minW / wr), 1 / gammaR);
-  const rawG = Math.pow((inG / 255) * (minW / wg), 1 / gammaG);
-  const rawB = Math.pow((inB / 255) * (minW / wb), 1 / gammaB);
+  const rawR = (inR / 255) * (minW / wr);
+  const rawG = (inG / 255) * (minW / wg);
+  const rawB = (inB / 255) * (minW / wb);
   const rawPeak = Math.max(rawR, rawG, rawB);
   if (rawPeak === 0) return { r: 0, g: 0, b: 0 };
 
@@ -204,15 +217,11 @@ export function simulateSwitchOutput(ledInput: Rgb, profile: SwitchProfile): Rgb
 
 export function calibrateColor(target: Rgb, profile: SwitchProfile): CalibratedResult {
   const cleanTarget = clampRgb(target);
-  const [gammaR, gammaG, gammaB] = computeChannelGammas(profile);
-  const tr = Math.pow(cleanTarget.r / 255, gammaR);
-  const tg = Math.pow(cleanTarget.g / 255, gammaG);
-  const tb = Math.pow(cleanTarget.b / 255, gammaB);
+  const tr = cleanTarget.r / 255;
+  const tg = cleanTarget.g / 255;
+  const tb = cleanTarget.b / 255;
 
-  const mat = computeChannelMatrix(profile);
-  const rawR = (mat[0][0] * tr + mat[0][1] * tg + mat[0][2] * tb) * 255;
-  const rawG = (mat[1][0] * tr + mat[1][1] * tg + mat[1][2] * tb) * 255;
-  const rawB = (mat[2][0] * tr + mat[2][1] * tg + mat[2][2] * tb) * 255;
+  const [rawR, rawG, rawB] = tetrahedralInterpolate(tr, tg, tb, profile);
 
   const clippedChannels: Array<"R" | "G" | "B"> = [];
   if (rawR < -0.5 || rawR > 255.5) clippedChannels.push("R");
@@ -235,14 +244,17 @@ export function calibrateColor(target: Rgb, profile: SwitchProfile): CalibratedR
 }
 
 export function encodeProfileToQuery(profile: SwitchProfile): string {
+  const safe = normalizeProfile(profile);
   const params = new URLSearchParams();
-  params.set("n", profile.name.slice(0, 48));
-  params.set("t", profile.tintId);
-  params.set("w", rgbToHex(profile.white).slice(1));
-  params.set("r", rgbToHex(profile.red).slice(1));
-  params.set("g", rgbToHex(profile.green).slice(1));
-  params.set("b", rgbToHex(profile.blue).slice(1));
-  params.set("m", rgbToHex(profile.midGray ?? defaultMidGrayForWhite(profile.white)).slice(1));
+  params.set("n", safe.name.slice(0, 48));
+  params.set("t", safe.tintId);
+  params.set("w", rgbToHex(safe.white).slice(1));
+  params.set("r", rgbToHex(safe.red).slice(1));
+  params.set("y", rgbToHex(safe.yellow).slice(1));
+  params.set("g", rgbToHex(safe.green).slice(1));
+  params.set("c", rgbToHex(safe.cyan).slice(1));
+  params.set("b", rgbToHex(safe.blue).slice(1));
+  params.set("m", rgbToHex(safe.magenta).slice(1));
   return params.toString();
 }
 
@@ -256,14 +268,21 @@ export function decodeProfileFromQuery(search: string): SwitchProfile | null {
   const tintParam = (params.get("t") as SwitchTintId) || "custom";
   const validTint = SWITCH_TINTS.some((t) => t.id === tintParam) ? tintParam : "custom";
 
+  const red = parseHex(params.get("r") ?? "") ?? { r: 255, g: 0, b: 0 };
+  const green = parseHex(params.get("g") ?? "") ?? { r: 0, g: 255, b: 0 };
+  const blue = parseHex(params.get("b") ?? "") ?? { r: 0, g: 0, b: 255 };
+  const secondaries = deriveSecondaries(white, red, green, blue);
+
   return createProfileFromTint(validTint, {
     id: `shared-${wHex}`,
     name: params.get("n") || "Shared Switch Profile",
     white,
-    red: parseHex(params.get("r") ?? "") ?? { r: 255, g: 0, b: 0 },
-    green: parseHex(params.get("g") ?? "") ?? { r: 0, g: 255, b: 0 },
-    blue: parseHex(params.get("b") ?? "") ?? { r: 0, g: 0, b: 255 },
-    midGray: parseHex(params.get("m") ?? "") ?? defaultMidGrayForWhite(white),
-    precisionCalibrated: Boolean(params.get("m") || params.get("r")),
+    red,
+    green,
+    blue,
+    yellow: parseHex(params.get("y") ?? "") ?? secondaries.yellow,
+    cyan: parseHex(params.get("c") ?? "") ?? secondaries.cyan,
+    magenta: parseHex(params.get("m") ?? "") ?? secondaries.magenta,
+    precisionCalibrated: Boolean(params.get("y") || params.get("c") || params.get("m") || params.get("r")),
   });
 }

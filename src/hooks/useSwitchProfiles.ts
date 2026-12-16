@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useSyncExternalStore } from "react";
-import { SwitchProfile } from "@/lib/calibration";
+import { SwitchProfile, normalizeProfile } from "@/lib/calibration";
 
 const SAVED_PROFILES_KEY = "rgbfix.saved_profiles.v1";
 const STORE_EVENT = "rgbfix-local-store";
@@ -43,8 +43,8 @@ function readActiveSnapshot(
 
     let next = defaultProfile;
     if (raw) {
-      const parsed = JSON.parse(raw) as SwitchProfile;
-      if (parsed && parsed.white) next = parsed;
+      const parsed = JSON.parse(raw) as Partial<SwitchProfile>;
+      if (parsed && parsed.white) next = normalizeProfile(parsed);
     }
     activeCache.set(storageKey, { raw, parsed: next });
     return next;
@@ -60,8 +60,10 @@ function readSavedSnapshot(): SwitchProfile[] {
 
     let next = EMPTY_LIST;
     if (raw) {
-      const parsed = JSON.parse(raw) as SwitchProfile[];
-      if (Array.isArray(parsed)) next = parsed;
+      const parsed = JSON.parse(raw) as Array<Partial<SwitchProfile>>;
+      if (Array.isArray(parsed)) {
+        next = parsed.filter((p) => p && p.white).map(normalizeProfile);
+      }
     }
     savedCache = { raw, parsed: next };
     return next;
