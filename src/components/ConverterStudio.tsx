@@ -25,6 +25,8 @@ import {
   SwitchProfile,
   calibrateColor,
   encodeProfileToQuery,
+  invertCalibration,
+  invertSwitchOutput,
   normalizeProfile,
 } from "@/lib/calibration";
 import { useSavedColors } from "@/hooks/useSavedColors";
@@ -52,6 +54,7 @@ interface ConverterStudioProps {
 }
 
 type StudioTab = "keyboard" | "profiles";
+type EditableBox = "calibrated" | "target" | "uncalibrated";
 
 export default function ConverterStudio({
   profile,
@@ -66,6 +69,8 @@ export default function ConverterStudio({
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<StudioTab | null>(null);
   const [showColorSaveInput, setShowColorSaveInput] = useState(false);
+  const [editingBox, setEditingBox] = useState<EditableBox | null>(null);
+  const [boxDraft, setBoxDraft] = useState("");
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const profileNameInputRef = useRef<HTMLInputElement | null>(null);
   const colorLabelInputRef = useRef<HTMLInputElement | null>(null);
@@ -161,6 +166,19 @@ export default function ConverterStudio({
     onProfileChange(nextProfile);
     setCopiedId("saved-profile");
     window.setTimeout(() => setCopiedId(null), 1500);
+  };
+
+  const applyBoxHex = (box: EditableBox, raw: string) => {
+    const parsed = parseHex(raw);
+    if (!parsed) return;
+    if (box === "target") onTargetColorChange(parsed);
+    else if (box === "uncalibrated") onTargetColorChange(invertSwitchOutput(parsed, profile));
+    else onTargetColorChange(invertCalibration(parsed, profile));
+  };
+
+  const startEditingBox = (box: EditableBox, currentHex: string) => {
+    setEditingBox(box);
+    setBoxDraft(currentHex.replace(/^#/, ""));
   };
 
   const whiteHex = rgbToHex(profile.white);
@@ -355,10 +373,43 @@ export default function ConverterStudio({
                   style={{ backgroundColor: result.calibratedHex }}
                 />
                 <div>
-                  <div className="text-xs text-[#a1a1a6]">Enter on keyboard</div>
-                  <div className="font-mono text-3xl sm:text-4xl font-bold tracking-tight text-white">
-                    {result.calibratedHex}
+                  <div className="text-xs text-[#a1a1a6]">
+                    Enter on keyboard (click to reverse)
                   </div>
+                  {editingBox === "calibrated" ? (
+                    <input
+                      type="text"
+                      autoFocus
+                      aria-label="Enter calibrated keyboard hex"
+                      value={boxDraft}
+                      onChange={(e) => {
+                        setBoxDraft(e.target.value);
+                        applyBoxHex("calibrated", e.target.value);
+                      }}
+                      onBlur={() => {
+                        applyBoxHex("calibrated", boxDraft);
+                        setEditingBox(null);
+                      }}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter") {
+                          applyBoxHex("calibrated", boxDraft);
+                          setEditingBox(null);
+                        } else if (e.key === "Escape") {
+                          setEditingBox(null);
+                        }
+                      }}
+                      className="mt-1 w-44 px-2.5 py-1 rounded-xl bg-black/50 border border-[#0071e3] font-mono text-2xl sm:text-3xl font-bold tracking-tight text-white focus:outline-none"
+                    />
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => startEditingBox("calibrated", result.calibratedHex)}
+                      title="Click to enter a calibrated keyboard hex"
+                      className="text-left font-mono text-3xl sm:text-4xl font-bold tracking-tight text-white hover:text-[#2997ff] transition-colors cursor-text"
+                    >
+                      {result.calibratedHex}
+                    </button>
+                  )}
                   <div className="font-mono text-xs text-[#a1a1a6] tabular-nums">
                     rgb({calibratedRgbString})
                   </div>
@@ -392,31 +443,115 @@ export default function ConverterStudio({
 
             <div className="grid grid-cols-2 gap-3">
               <div
-                className="rounded-2xl p-4 border border-white/15 flex flex-col justify-between min-h-24"
+                onClick={() => {
+                  if (editingBox !== "target") {
+                    startEditingBox("target", result.targetHex);
+                  }
+                }}
+                role="button"
+                tabIndex={0}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" && editingBox !== "target") {
+                    startEditingBox("target", result.targetHex);
+                  }
+                }}
+                className="rounded-2xl p-4 border border-white/15 flex flex-col justify-between min-h-24 cursor-text hover:ring-1 hover:ring-white/40 transition-shadow"
                 style={{
                   backgroundColor: result.targetHex,
                   color: getContrastTextColor(result.target),
                 }}
+                title="Click to enter target hex"
               >
-                <span className="text-[11px] font-medium opacity-75">Target color</span>
-                <span className="font-mono text-sm font-semibold">
-                  {result.targetHex}
+                <span className="text-[11px] font-medium opacity-75">
+                  Target color (click to edit)
                 </span>
+                {editingBox === "target" ? (
+                  <input
+                    type="text"
+                    autoFocus
+                    aria-label="Target hex input"
+                    value={boxDraft}
+                    onClick={(e) => e.stopPropagation()}
+                    onChange={(e) => {
+                      setBoxDraft(e.target.value);
+                      applyBoxHex("target", e.target.value);
+                    }}
+                    onBlur={() => {
+                      applyBoxHex("target", boxDraft);
+                      setEditingBox(null);
+                    }}
+                    onKeyDown={(e) => {
+                      e.stopPropagation();
+                      if (e.key === "Enter") {
+                        applyBoxHex("target", boxDraft);
+                        setEditingBox(null);
+                      } else if (e.key === "Escape") {
+                        setEditingBox(null);
+                      }
+                    }}
+                    className="w-full px-2 py-1 rounded-lg bg-black/25 border border-current/40 font-mono text-sm font-semibold focus:outline-none"
+                  />
+                ) : (
+                  <span className="font-mono text-sm font-semibold">
+                    {result.targetHex}
+                  </span>
+                )}
               </div>
 
               <div
-                className="rounded-2xl p-4 border border-white/15 flex flex-col justify-between min-h-24"
+                onClick={() => {
+                  if (editingBox !== "uncalibrated") {
+                    startEditingBox("uncalibrated", result.simulatedUncalibratedHex);
+                  }
+                }}
+                role="button"
+                tabIndex={0}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" && editingBox !== "uncalibrated") {
+                    startEditingBox("uncalibrated", result.simulatedUncalibratedHex);
+                  }
+                }}
+                className="rounded-2xl p-4 border border-white/15 flex flex-col justify-between min-h-24 cursor-text hover:ring-1 hover:ring-white/40 transition-shadow"
                 style={{
                   backgroundColor: result.simulatedUncalibratedHex,
                   color: getContrastTextColor(result.simulatedUncalibrated),
                 }}
+                title="Click to enter uncalibrated hex"
               >
                 <span className="text-[11px] font-medium opacity-75">
-                  Without calibration
+                  Without calibration (click to edit)
                 </span>
-                <span className="font-mono text-sm font-semibold">
-                  {result.simulatedUncalibratedHex}
-                </span>
+                {editingBox === "uncalibrated" ? (
+                  <input
+                    type="text"
+                    autoFocus
+                    aria-label="Without calibration hex input"
+                    value={boxDraft}
+                    onClick={(e) => e.stopPropagation()}
+                    onChange={(e) => {
+                      setBoxDraft(e.target.value);
+                      applyBoxHex("uncalibrated", e.target.value);
+                    }}
+                    onBlur={() => {
+                      applyBoxHex("uncalibrated", boxDraft);
+                      setEditingBox(null);
+                    }}
+                    onKeyDown={(e) => {
+                      e.stopPropagation();
+                      if (e.key === "Enter") {
+                        applyBoxHex("uncalibrated", boxDraft);
+                        setEditingBox(null);
+                      } else if (e.key === "Escape") {
+                        setEditingBox(null);
+                      }
+                    }}
+                    className="w-full px-2 py-1 rounded-lg bg-black/25 border border-current/40 font-mono text-sm font-semibold focus:outline-none"
+                  />
+                ) : (
+                  <span className="font-mono text-sm font-semibold">
+                    {result.simulatedUncalibratedHex}
+                  </span>
+                )}
               </div>
             </div>
 

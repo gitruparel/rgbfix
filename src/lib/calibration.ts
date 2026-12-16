@@ -243,6 +243,114 @@ export function calibrateColor(target: Rgb, profile: SwitchProfile): CalibratedR
   };
 }
 
+/**
+ * Inverse of simulateSwitchOutput: given an uncalibrated perceived switch color,
+ * recovers the raw RGB target whose uncalibrated output matches it.
+ */
+export function invertSwitchOutput(seen: Rgb, profile: SwitchProfile): Rgb {
+  const sR = clampByte(seen.r);
+  const sG = clampByte(seen.g);
+  const sB = clampByte(seen.b);
+  const seenPeak = Math.max(sR, sG, sB) / 255;
+  if (seenPeak === 0) return { r: 0, g: 0, b: 0 };
+
+  const wr = Math.max(12, clampByte(profile.white.r));
+  const wg = Math.max(12, clampByte(profile.white.g));
+  const wb = Math.max(12, clampByte(profile.white.b));
+  const minW = Math.min(wr, wg, wb);
+
+  const relR = (sR / 255) * (wr / minW);
+  const relG = (sG / 255) * (wg / minW);
+  const relB = (sB / 255) * (wb / minW);
+  const relPeak = Math.max(relR, relG, relB);
+  if (relPeak === 0) return { r: 0, g: 0, b: 0 };
+
+  const scale = (seenPeak / relPeak) * 255;
+  return clampRgb({ r: relR * scale, g: relG * scale, b: relB * scale });
+}
+
+function solve3x3(c1: Rgb, c2: Rgb, c3: Rgb, target: Rgb): [number, number, number] | null {
+  const a = c1.r, b = c2.r, c = c3.r;
+  const d = c1.g, e = c2.g, f = c3.g;
+  const g = c1.b, h = c2.b, i = c3.b;
+  const A = e * i - f * h;
+  const B = -(d * i - f * g);
+  const C = d * h - e * g;
+  const D = -(b * i - c * h);
+  const E = a * i - c * g;
+  const F = -(a * h - b * g);
+  const G = b * f - c * e;
+  const H = -(a * f - c * d);
+  const I = a * e - b * d;
+  const det = a * A + b * B + c * C;
+  if (Math.abs(det) < 1e-6) return null;
+
+  return [
+    (A * target.r + D * target.g + G * target.b) / det,
+    (B * target.r + E * target.g + H * target.b) / det,
+    (C * target.r + F * target.g + I * target.b) / det,
+  ];
+}
+
+/**
+ * Inverse of tetrahedral calibration: given a hex already entered on the keyboard,
+ * estimates the corresponding target screen RGB.
+ */
+export function invertCalibration(keyboardInput: Rgb, profile: SwitchProfile): Rgb {
+  const safe =
+    profile.yellow && profile.cyan && profile.magenta
+      ? profile
+      : normalizeProfile(profile);
+  const k = clampRgb(keyboardInput);
+  const W = safe.white;
+  const R = safe.red;
+  const Y = safe.yellow;
+  const G = safe.green;
+  const C = safe.cyan;
+  const B = safe.blue;
+  const M = safe.magenta;
+
+  // Each tetrahedron maps [wW, wSec, wPri] -> (tr, tg, tb)
+  const cases: Array<{
+    basis: [Rgb, Rgb, Rgb];
+    toRgb: (w1: number, w2: number, w3: number) => [number, number, number];
+  }> = [
+    { basis: [W, Y, R], toRgb: (w1, w2, w3) => [w1 + w2 + w3, w1 + w2, w1] },
+    { basis: [W, M, R], toRgb: (w1, w2, w3) => [w1 + w2 + w3, w1, w1 + w2] },
+    { basis: [W, Y, G], toRgb: (w1, w2, w3) => [w1 + w2, w1 + w2 + w3, w1] },
+    { basis: [W, C, G], toRgb: (w1, w2, w3) => [w1, w1 + w2 + w3, w1 + w2] },
+    { basis: [W, M, B], toRgb: (w1, w2, w3) => [w1 + w2, w1, w1 + w2 + w3] },
+    { basis: [W, C, B], toRgb: (w1, w2, w3) => [w1, w1 + w2, w1 + w2 + w3] },
+  ];
+
+  let bestPenalty = Number.POSITIVE_INFINITY;
+  let bestRgb: Rgb = k;
+
+  for (const item of cases) {
+    const solved = solve3x3(item.basis[0], item.basis[1], item.basis[2], k);
+    if (!solved) continue;
+    const [raw1, raw2, raw3] = solved;
+    const sum = raw1 + raw2 + raw3;
+    const penalty =
+      Math.max(0, -raw1) +
+      Math.max(0, -raw2) +
+      Math.max(0, -raw3) +
+      Math.max(0, sum - 1);
+
+    const w1 = Math.max(0, Math.min(1, raw1));
+    const w2 = Math.max(0, Math.min(1 - w1, raw2));
+    const w3 = Math.max(0, Math.min(1 - w1 - w2, raw3));
+
+    if (penalty < bestPenalty) {
+      bestPenalty = penalty;
+      const [tr, tg, tb] = item.toRgb(w1, w2, w3);
+      bestRgb = clampRgb({ r: tr * 255, g: tg * 255, b: tb * 255 });
+    }
+  }
+
+  return bestRgb;
+}
+
 export function encodeProfileToQuery(profile: SwitchProfile): string {
   const safe = normalizeProfile(profile);
   const params = new URLSearchParams();
